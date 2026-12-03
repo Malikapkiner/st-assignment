@@ -18,7 +18,6 @@ class Cluster:
 
     key: str
     names: list[str]
-    match_type: str = MATCH_EXACT_NORMALIZED
 
     @property
     def canonical_name(self) -> str:

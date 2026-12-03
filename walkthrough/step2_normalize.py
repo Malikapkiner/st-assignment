@@ -32,7 +32,8 @@ def trace(name: str) -> None:
     print(f"     4. strip accents + casefold      → {s4!r}")
     s5 = [t for t in N._NON_ALNUM.split(s4) if t]
     print(f"     5. split on non-alphanumerics    → {s5}")
-    s6 = N._strip_boilerplate(s5)
+    start, end = N._boilerplate_span(s5)
+    s6 = s5[start:end]
     print(f"     6. leading 'the'/trailing 'inc'  → {s6}")
     assert s6 == N.tokenize(name)
     print(f"     ⇒ normalize   = {N.normalize(name)!r}")
@@ -86,7 +87,7 @@ for n in ["The Company", "🍭", "Tủ Lạnh Samsung"]:
     trace(n)
 explain("""
 
-    'The Company' is not reduced to an empty string (_strip_boilerplate keeps at least 1 token).
+    'The Company' is not reduced to an empty string (_boilerplate_span keeps at least 1 token).
     '🍭' gives an empty key → in step3 these names are NEVER grouped; otherwise all
     emoji names would become one giant cluster.
 

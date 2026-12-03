@@ -76,10 +76,7 @@ def regional_edges(clusters: list[Cluster]) -> list[Edge]:
             base = regional_base(name)
             if base:
                 by_base[base].add(idx)
-    # "benandjerrys":       {5, 12}, 
-    # "benandjerryscanada": {12},     
 
-    #choosing an anchor
     edges = []
     for base, members in by_base.items():
         if len(members) < 2:
@@ -119,27 +116,22 @@ def fuzzy_edges(clusters: list[Cluster], threshold: float = DEFAULT_FUZZY_THRESH
         if len(cluster.key) >= MIN_FUZZY_KEY_LENGTH:
             prefix = cluster.key[:BLOCK_PREFIX_LENGTH]
             blocks[prefix].append(idx)
-    # "int": [3, 8, 15]
 
     edges = []
     for members in blocks.values():
+        keys = [clusters[idx].key for idx in members]
         for position, idx in enumerate(members):
-            key = clusters[idx].key
-
+            key = keys[position]
             # Compare only with the members after this one, so every pair is
-            # scored once.
-            later_members = members[position + 1:]
-            later_keys = [clusters[other].key for other in later_members]
-
-            # Each match is (matched key, score, its position in later_keys).
+            # scored once. Each match is (key, score, position in the slice).
+            # (process.cdist was tried: on this data it is slower, ~1.3 s vs
+            # ~0.5 s, because it scores every pair twice.)
             matches = process.extract(
-                key, later_keys, scorer=fuzz.ratio,
+                key, keys[position + 1:], scorer=fuzz.ratio,
                 score_cutoff=threshold, limit=None,
             )
-            # [("internationalhotels2", 97.4, 2),
-            # ("internationlhotels",   97.3, 0)]
-            for other_key, score, later_position in matches:
-                other = later_members[later_position]
+            for other_key, score, offset in matches:
+                other = members[position + 1 + offset]
                 if _has_same_numbers(key, other_key):
                     edges.append(Edge(idx, other, MATCH_FUZZY, score))
     return edges

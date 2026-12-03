@@ -42,6 +42,24 @@ class RegionalBaseTests(unittest.TestCase):
         self.assertIsNone(regional_base("Canada"))
         self.assertIsNone(regional_base("Pet UK"))  # base "pet" is too short
 
+    def test_word_like_code_in_plain_text_is_not_a_region(self):
+        # "us", "in", "me", "it" ... are also English words.
+        self.assertIsNone(regional_base("Visit Us"))
+        self.assertIsNone(regional_base("Contact Us"))
+        self.assertIsNone(regional_base("Sign In"))
+        self.assertIsNone(regional_base("@LinkedIn"))
+        self.assertIsNone(regional_base("BetterMe"))
+
+    def test_word_like_code_in_capitals_or_after_punctuation_is_a_region(self):
+        self.assertEqual(regional_base("@PrimeVideoIT"), "primevideo")
+        self.assertEqual(regional_base("HelloFresh BE"), "hellofresh")
+        self.assertEqual(regional_base("dyson_my"), "dyson")
+        self.assertEqual(regional_base("amazon.it"), "amazon")
+
+    def test_co_before_country_code_is_stripped(self):
+        # "co" is also a legal suffix, but in a domain it precedes the country.
+        self.assertEqual(regional_base("Amazon.co.uk"), "amazon")
+
 
 class MatchingTests(unittest.TestCase):
     def test_regional_variants_join_base_brand(self):

@@ -4,8 +4,8 @@ Finds advertiser names that probably refer to the same advertiser, such as
 `Ben & Jerry's` on Facebook and `@benandjerrys` on Instagram.
 
 On the provided `brandnames.csv` (132,217 names, all distinct strings), the
-tool groups **52,559 names into 15,950 duplicate clusters**. That reduces the
-list to **95,608 distinct advertisers** in about 3 seconds on a laptop.
+tool groups **52,544 names into 15,952 duplicate clusters**. That reduces the
+list to **95,625 distinct advertisers** in about 4 seconds on a laptop.
 
 ---
 
@@ -18,8 +18,10 @@ python3 -m venv .venv
 .venv/bin/python -m dedup brandnames.csv -o duplicates.csv
 .venv/bin/python -m dedup brandnames.csv -o duplicates.csv --exact-only        # highest precision
 .venv/bin/python -m dedup brandnames.csv -o duplicates.csv --fuzzy-threshold 95
+.venv/bin/python -m dedup brandnames.csv -o duplicates.csv --links links.csv     # one row per link, for review
+.venv/bin/python -m dedup brandnames.csv -o duplicates.csv --reject rejected.csv # ignore links a reviewer rejected
 
-.venv/bin/python -m unittest discover tests         # 36 tests
+.venv/bin/python -m unittest discover tests         # 74 tests
 ```
 
 The input is a CSV with one name per row, read from the first column. Rows with
@@ -37,19 +39,28 @@ more names. Clusters are sorted largest first.
 | `canonical_name` | Suggested display name for the cluster, chosen by a heuristic. |
 | `name` | The raw input name. |
 | `key` | The normalized key. Names with the same key are exact matches of each other. |
-| `match_type` | How this name's key group joined the cluster: `exact_normalized`, `regional_variant` or `fuzzy`. |
+| `match_type` | How this name's key group joined the cluster: `exact_normalized` (the group holding the canonical name), `regional_variant` or `fuzzy`. |
 | `score` | Similarity of this key to `matched_to`, from 0 to 100 (rapidfuzz `ratio`). |
-| `matched_to` | Canonical name of the group this one was linked to. |
+| `matched_to` | Canonical name of the group one step closer to the canonical name. Following `matched_to` from any row ends at the canonical group. |
 
 Example:
 
 ```
 cluster_id,cluster_size,canonical_name,name,key,match_type,score,matched_to
-2,9,McDonald's,@McDonalds,mcdonalds,exact_normalized,100.0,
-2,9,McDonald's,McDonald's Corporation,mcdonalds,exact_normalized,100.0,
-2,9,McDonald's,McDonald’s 🇨🇦,mcdonalds,exact_normalized,100.0,
+3,87,McDonald's,@McDonalds,mcdonalds,exact_normalized,100.0,
+3,87,McDonald's,McDonald's Corporation,mcdonalds,exact_normalized,100.0,
+3,87,McDonald's,McDonald’s 🇨🇦,mcdonalds,exact_normalized,100.0,
+3,87,McDonald's,McDonaldsAU,mcdonaldsau,regional_variant,90.0,McDonald's
+3,87,McDonald's,McDonaldsArgentina,mcdonaldsargentina,regional_variant,66.7,McDonald's
 ...
 ```
+
+`--links links.csv` additionally writes every link between two key groups as
+its own row (`cluster_id, match_type, score, name_a, key_a, name_b, key_b`),
+fuzzy links first. The cluster file labels each name with only one link, so
+this file is the one to review. Rows copied into a file passed as
+`--reject` are dropped before merging, and the clusters are rebuilt without
+them.
 
 **Use `match_type` as the confidence signal, not `score`.** For regional
 variants the score is low by construction (`Gerber` vs `Gerber Canada` scores
@@ -115,6 +126,12 @@ Two kinds of links connect exact groups:
   The base account does not need to exist: `Disney Store UK` ~ `Disney Store FR`.
   Two-letter codes (`uk`, `de`, `au`) are removed only when they are a separate
   token, because as raw suffixes they are ambiguous (`campus`, `bonus`).
+  Codes that are also English words (`us`, `in`, `me`, `it`, `my`, `at`, `be`,
+  `no`, `id`) count only when written in capitals (`@PrimeVideoIT`,
+  `HelloFresh BE`) or attached with punctuation (`dyson_my`, `amazon.it`).
+  Otherwise `Visit Us`, `Sign In`, `@LinkedIn` and `BetterMe` would look like
+  regional accounts. The cost: a few title-case handles such as
+  `@UniversalpicturesIt` are no longer recognized as regional.
 * **Fuzzy matches.** Keys with `fuzz.ratio ≥ 92` are linked
   (`Cineplex Pctures` ~ `cineplexpictures`, `Red Baron Pizza` ~ `@redbaronpizzas`).
   Three guards keep this precise:
@@ -138,15 +155,15 @@ already in exact grouping. I ran both designs end to end
 
 | | current (regional links) | region removed from the key |
 |---|---|---|
-| duplicate clusters | 15,950 | 16,112 |
-| names in duplicate clusters | 52,559 | 51,677 |
-| `exact_normalized` names | 27,825 | 44,827 |
-| `regional_variant` names | 19,128 | 0 |
+| duplicate clusters | 15,952 | 16,116 |
+| names in duplicate clusters | 52,544 | 51,679 |
+| `exact_normalized` names | 35,675 | 49,028 |
+| `regional_variant` names | 14,430 | 0 |
 
 95% of the clusters are identical, so the simpler design finds almost the same
 duplicates. What it loses is the information about *why* names were matched:
 
-* **The confidence tiers merge.** 17,216 names move from `regional_variant`
+* **The confidence tiers merge.** 13,617 names move from `regional_variant`
   to `exact_normalized`, the tier I recommend merging automatically (see
   below). "The same account spelled differently" and "the same brand's account
   in another country" can no longer be told apart.
@@ -156,7 +173,7 @@ duplicates. What it loses is the information about *why* names were matched:
   is a region word. With links, these mistakes stay in the tier that gets
   reviewed.
 * **`--exact-only` loses its meaning.** It would include regional accounts
-  (48,287 names instead of 43,289), so the safest mode could no longer be run
+  (48,284 names instead of 43,289), so the safest mode could no longer be run
   on its own.
 * **The `key` column becomes misleading,** because it no longer reflects the
   name as written.
@@ -169,8 +186,12 @@ anyway) and keeps every match explainable.
 
 Links are merged with union-find, so if A~B and B~C then A, B and C form one
 cluster. This is what joins `Ben & Jerry's Canada` and `Ben & Jerry's France`
-through `Ben & Jerry's`. Each output row records the link that brought its
-group into the cluster, so a reviewer can see why each name is there.
+through `Ben & Jerry's`. Each output row records the link on its group's
+path to the canonical group (found by breadth-first search from that group,
+preferring regional links over fuzzy ones). So the canonical group is always
+`exact_normalized`, a regional account of a brand is `regional_variant` even
+if it also has a fuzzy link, and a reviewer can follow `matched_to` back to
+the canonical name.
 
 ---
 
@@ -180,10 +201,10 @@ group into the cluster, so a reviewer can see why each name is there.
 
 | | names in duplicate clusters | sampled precision* |
 |---|---|---|
-| exact (normalized key) | 27,825 | 25 / 25 groups |
-| regional variant | 19,128 | 50 / 50 links |
-| fuzzy | 5,606 | 38 / 40 links same brand (2 wrong); about 7 of the 38 join different regions or locations of one brand |
-| **total** | **52,559** (15,950 clusters) | |
+| exact (normalized key) | 35,675 | 25 / 25 groups |
+| regional variant | 14,430 | 50 / 50 links |
+| fuzzy | 2,439 | 38 / 40 links same brand (2 wrong); about 7 of the 38 join different regions or locations of one brand |
+| **total** | **52,544** (15,952 clusters) | |
 
 \* *I labelled small random samples by hand. These numbers are indicators,
 not statistically solid estimates (one labeller, n = 25–50 per type).* I did
@@ -204,7 +225,7 @@ which I do not have.
 * **Explainable output.** Every row says *why* it is in the cluster. The
   `match_type` column lets a consumer accept only the tiers they trust.
 * **Fast and simple.** About 3 seconds for 132k names, one dependency, and
-  about 400 lines of code including docstrings.
+  about 770 lines of code including docstrings and comments.
 
 ### Where it falls short
 
@@ -212,9 +233,10 @@ which I do not have.
 * **Different entities one letter apart:** `New York Mets on Fanatics` ~
   `New York Jets on Fanatics`, `Glad Canada` ~ `gladecanada`. Character
   similarity cannot tell a typo from a different brand.
-* **Generic regional bases:** `Visit Thailand`, `Visit Turkey` and `Visit Us`
-  all reduce to the base `visit` and end up in one cluster, which joins two
-  different tourism boards. Any common word followed by a country name can be
+* **Generic regional bases:** `Visit Thailand` and `Visit Turkey` both reduce
+  to the base `visit` and end up in one cluster, which joins two different
+  tourism boards. `Discover` (the credit card) and `Discover Italy` (tourism)
+  are joined the same way. Any common word followed by a country name can be
   joined this way. A stop-list of generic bases or a minimum base
   "distinctiveness" would fix it (see next steps).
 * **Transitive chaining:** union-find has no limit on cluster diameter. A~B
@@ -222,8 +244,10 @@ which I do not have.
   large clusters I inspected are real brand families, but nothing *enforces*
   that.
 * **Fuzzy matching also joins regional accounts** (`redbullaustria` ~
-  `Red Bull Australia`). These are labelled `fuzzy`, not `regional_variant`,
-  so the label is sometimes imprecise.
+  `Red Bull Australia`, `islandrecordsuk` ~ `islandrecords`, where the code is
+  glued on in lowercase and so is not recognized). When a group has no
+  regional link it is labelled `fuzzy`, so this tier contains some regional
+  accounts. That errs on the safe side: they get reviewed, not auto-merged.
 
 **False negatives (missed):**
 * **Abbreviations and acronyms:** `P&G` and `Procter & Gamble` stay separate
@@ -258,7 +282,7 @@ which I do not have.
 |---|---|
 | `exact_normalized` | **Safe to auto-merge.** The rules are deterministic and easy to audit, and I found no errors in the sample. |
 | `regional_variant` | **Auto-link, don't merge.** The matches are reliable, but whether "Ben & Jerry's Canada" *is* "Ben & Jerry's" is a business decision. I would store a parent/child relationship rather than collapse the records. |
-| `fuzzy` | **Human review.** About 5% of sampled links were wrong, and a wrong merge in a production advertiser table is far more costly than a missed duplicate. These links should go into a review queue sorted by score. |
+| `fuzzy` | **Human review.** About 5% of sampled links were wrong, and a wrong merge in a production advertiser table is far more costly than a missed duplicate. These links should go into a review queue: `--links` exports them one per row, and rejected rows fed back with `--reject` keep the two groups apart. |
 
 A wrong merge corrupts reporting for two advertisers and is hard to undo. A
 missed duplicate just stays a duplicate. Any automation should therefore lean
