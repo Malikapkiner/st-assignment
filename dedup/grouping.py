@@ -1,9 +1,4 @@
 """Group advertiser names whose normalized keys are identical.
-
-This is the first, high-precision matching stage: two names are considered
-duplicates only if ``compact_key`` maps them to exactly the same string
-(e.g. "@McDonalds", "McDonald's", "McDonald's Corporation", "McDonald's®").
-A later fuzzy stage can merge these clusters further.
 """
 
 from __future__ import annotations
@@ -68,7 +63,7 @@ def group_exact(names: list[str]) -> list[Cluster]:
 
     Every input name appears in exactly one returned cluster; names without
     duplicates form single-member clusters. Names whose key is empty (e.g.
-    emoji-only names like "🍭") cannot be compared meaningfully and are
+    emoji-only names) cannot be compared meaningfully and are
     always returned as their own single-member cluster.
     """
     by_key: dict[str, list[str]] = defaultdict(list)

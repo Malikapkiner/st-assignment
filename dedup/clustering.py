@@ -1,10 +1,4 @@
 """Merge exact-match clusters into final advertiser clusters using edges.
-
-Edges from matching.py are combined with a union-find (disjoint set)
-structure: if A~B and B~C, then A, B and C end up in the same cluster.
-This transitivity is what lets "Ben & Jerry's Canada" and "Ben & Jerry's
-France" meet through "Ben & Jerry's", but it can also chain unrelated names
-together through intermediate matches (see README, "Limitations").
 """
 
 from __future__ import annotations
@@ -57,30 +51,54 @@ class UnionFind:
 
 
 def merge_clusters(clusters: list[Cluster], edges: list[Edge]) -> list[MergedCluster]:
-    """Combine clusters connected by edges; every input name appears once."""
-    uf = UnionFind(len(clusters))
-    best_edge: dict[int, Edge] = {}
-    for edge in edges:
-        uf.union(edge.a, edge.b)
-        for idx in (edge.a, edge.b):
-            if idx not in best_edge or edge.score > best_edge[idx].score:
-                best_edge[idx] = edge
+    """Combine clusters connected by edges; every input name appears once.
 
-    groups: dict[int, list[int]] = defaultdict(list)
-    for idx in range(len(clusters)):
-        groups[uf.find(idx)].append(idx)
-
+    Clusters joined directly or through a chain of edges end up together.
+    Each member records the strongest edge that pulled its cluster in, or an
+    exact-normalized match if its cluster was not merged with anything.
+    """
+    strongest = _strongest_edge_per_cluster(edges)
     merged = []
-    for indices in groups.values():
+    for component in _connected_components(len(clusters), edges):
+        was_merged = len(component) > 1
         members = []
-        for idx in indices:
-            cluster = clusters[idx]
-            if len(indices) == 1:
-                link = (MATCH_EXACT_NORMALIZED, 100.0, "")
-            else:
-                edge = best_edge[idx]
-                other = edge.b if edge.a == idx else edge.a
-                link = (edge.match_type, edge.score, clusters[other].canonical_name)
-            members.extend(Member(name, cluster.key, *link) for name in cluster.names)
+        for idx in component:
+            edge = strongest[idx] if was_merged else None
+            members.extend(_members_of(clusters, idx, edge))
         merged.append(MergedCluster(members))
     return merged
+
+
+def _connected_components(size: int, edges: list[Edge]) -> list[list[int]]:
+    """Group cluster indices 0..size-1 that are linked, directly or transitively."""
+    uf = UnionFind(size)
+    for edge in edges:
+        uf.union(edge.a, edge.b)
+
+    components: dict[int, list[int]] = defaultdict(list)
+    for idx in range(size):
+        components[uf.find(idx)].append(idx)
+    return list(components.values())
+
+
+def _strongest_edge_per_cluster(edges: list[Edge]) -> dict[int, Edge]:
+    """Map each cluster index to its highest-scoring edge (earliest wins ties)."""
+    strongest: dict[int, Edge] = {}
+    for edge in edges:
+        for idx in (edge.a, edge.b):
+            current = strongest.get(idx)
+            if current is None or edge.score > current.score:
+                strongest[idx] = edge
+    return strongest
+
+
+def _members_of(clusters: list[Cluster], idx: int, edge: Edge | None) -> list[Member]:
+    """Turn every name in clusters[idx] into a Member, explained by ``edge``."""
+    cluster = clusters[idx]
+    if edge is None:
+        match_type, score, matched_to = MATCH_EXACT_NORMALIZED, 100.0, ""
+    else:
+        other = edge.b if edge.a == idx else edge.a
+        match_type, score = edge.match_type, edge.score
+        matched_to = clusters[other].canonical_name
+    return [Member(name, cluster.key, match_type, score, matched_to) for name in cluster.names]

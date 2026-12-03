@@ -10,7 +10,7 @@ identical. This module proposes additional links between those clusters:
   spelling differences ("familyhotels" ~ "familyhotles"), scored with
   rapidfuzz's normalized Indel similarity (``fuzz.ratio``, 0-100).
 
-Links are only proposals; grouping.merge_clusters turns them into final
+Links are only proposals; clustering.merge_clusters turns them into final
 clusters.
 """
 

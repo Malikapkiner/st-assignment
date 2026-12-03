@@ -129,6 +129,42 @@ Two kinds of links connect exact groups:
 The threshold (92) and minimum length (9) were chosen by reading samples of
 pairs in score bands 85–88, 88–92, 92–95 and 95+. See the evaluation below.
 
+#### Why regional variants are links, not part of the key
+
+A simpler design would remove region markers during normalization, so that
+`Ben & Jerry's Canada` gets the key `benandjerrys` and joins `Ben & Jerry's`
+already in exact grouping. I ran both designs end to end
+(`walkthrough/step4_regional.py`):
+
+| | current (regional links) | region removed from the key |
+|---|---|---|
+| duplicate clusters | 15,950 | 16,112 |
+| names in duplicate clusters | 52,559 | 51,677 |
+| `exact_normalized` names | 27,825 | 44,827 |
+| `regional_variant` names | 19,128 | 0 |
+
+95% of the clusters are identical, so the simpler design finds almost the same
+duplicates. What it loses is the information about *why* names were matched:
+
+* **The confidence tiers merge.** 17,216 names move from `regional_variant`
+  to `exact_normalized`, the tier I recommend merging automatically (see
+  below). "The same account spelled differently" and "the same brand's account
+  in another country" can no longer be told apart.
+* **Errors of the region rule become exact matches.** `Discover` (the credit
+  card) and `Discover Italy` / `Discover Japan` (tourism) would share the key
+  `discover`. `Bank of America` would get the key `bankof`, because `america`
+  is a region word. With links, these mistakes stay in the tier that gets
+  reviewed.
+* **`--exact-only` loses its meaning.** It would include regional accounts
+  (48,287 names instead of 43,289), so the safest mode could no longer be run
+  on its own.
+* **The `key` column becomes misleading,** because it no longer reflects the
+  name as written.
+
+Keeping the region step as edges costs a little more code (an index of groups
+by regional base in `matching.py`; union-find is needed for fuzzy links
+anyway) and keeps every match explainable.
+
 ### 4. Merging (`dedup/clustering.py`)
 
 Links are merged with union-find, so if A~B and B~C then A, B and C form one
