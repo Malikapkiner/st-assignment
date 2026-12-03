@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dedup step by step</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm, instructive lab notebook; every number comes from a real run.
+   IDEA: a precision measuring instrument: 132,217 names on a single ruler, the needle advancing step by step.
+   PICTURE: a long bar representing 132,217 names; segments fill with exact / regional / fuzzy, the advertiser count shrinks below it.
+   COLOUR and TYPE: aluminium background, black ink, orange needle #ff4f00; Geist 500 + Geist, keys in Geist Mono.
+   LAYOUT: readout on top, ruler in the middle, step panel below; then the name journey. */
+:root{color-scheme:light dark;
+--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f6f6f7,#1c1d20);--ink:light-dark(#0b0b0c,#eceef0);
+--mut:light-dark(#5d6168,#9aa0a8);--line:light-dark(#c9ccd1,#2e3035);--acc:#ff4f00;
+--ex:light-dark(#0b0b0c,#eceef0);--rg:#ff4f00;--fz:light-dark(#ffa77d,#b4532a);--off:light-dark(#d6d8dc,#2a2c30)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(32px,4.6vw,50px);line-height:1.05;margin:0 0 14px;text-wrap:balance;letter-spacing:-.02em}
+h2{font-weight:500;font-size:clamp(24px,2.6vw,32px);line-height:1.1;margin:0 0 12px;text-wrap:balance}
+h3{font-weight:600;font-size:17px;margin:22px 0 8px}
+p{margin:0 0 12px;max-width:70ch}
+.lead{color:var(--mut);font-size:17px}
+code,.k{font-family:"Geist Mono",ui-monospace,monospace;font-size:.92em;overflow-wrap:anywhere}
+.k{background:var(--off);padding:1px 5px;border-radius:4px}
+pre,.scroll{overflow-x:auto}
+.top{padding-bottom:8px}
+/* instrument */
+.inst{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:clamp(16px,2.4vw,28px)}
+.readout{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px 28px;margin-bottom:22px}
+.ro b{display:block;font-weight:500;font-size:clamp(28px,3.4vw,42px);line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ro span{color:var(--mut);font-size:14px}
+.ro em{font-style:normal;color:var(--acc);font-size:14px;white-space:nowrap}
+.barlab{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:var(--mut);margin:14px 0 6px;flex-wrap:wrap}
+.bar{display:flex;height:46px;border-radius:6px;overflow:hidden;background:var(--off)}
+.bar i{display:block;height:100%;transition:width .6s cubic-bezier(.2,.7,.2,1)}
+.bar.thin{height:22px}
+.seg-ex{background:var(--ex)}.seg-rg{background:var(--rg)}.seg-fz{background:var(--fz)}.seg-adv{background:var(--ink)}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;margin-top:10px;color:var(--mut)}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+.scale{position:relative;margin-top:28px;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));border-top:2px solid var(--ink)}
+.tick{all:unset;cursor:pointer;position:relative;padding:14px 4px 6px;text-align:center;min-height:44px;font-size:14px;color:var(--mut)}
+.tick::before{content:"";position:absolute;top:-2px;left:50%;width:2px;height:12px;background:var(--ink)}
+.tick b{display:block;font-weight:500;font-size:20px;color:var(--ink);font-variant-numeric:tabular-nums}
+.tick[aria-current=true]{color:var(--ink)}.tick[aria-current=true] b{color:var(--acc)}
+.tick[aria-current=true]::after{content:"";position:absolute;top:-13px;left:calc(50% - 8px);border:8px solid transparent;border-top:11px solid var(--acc);border-bottom:0}
+.tick:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:6px}
+.nav{display:flex;gap:10px;justify-content:space-between;margin-top:16px;align-items:center;flex-wrap:wrap}
+button.b{font:inherit;font-size:15px;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.b:hover{border-color:var(--ink)}button.b:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.b:disabled{opacity:.4;cursor:default}
+button.b.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.hint{color:var(--mut);font-size:14px}
+/* step panel */
+.step-head{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin-bottom:8px}
+.step-head small{color:var(--acc);font-weight:500;font-size:15px}
+.cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,3vw,44px);align-items:start}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.why{border-left:3px solid var(--acc);padding:4px 0 4px 14px;margin-top:18px}
+.why b{font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:7px 10px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:500;color:var(--mut);font-size:13px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hrow{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 6em;gap:10px;align-items:center;font-size:14px;margin:5px 0}
+.hrow .t{height:16px;background:var(--off);border-radius:3px;overflow:hidden}.hrow .t i{display:block;height:100%;background:var(--ink)}
+.hrow .t i.o{background:var(--acc)}
+.hrow .v{text-align:right;font-variant-numeric:tabular-nums}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
+.chip{font:inherit;font-size:14px;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input.t{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.pipe{list-style:none;margin:10px 0 0;padding:0;counter-reset:s}
+.pipe li{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:12px;padding:7px 0;border-bottom:1px dashed var(--line);font-size:14px}
+.pipe li span{color:var(--mut)}.pipe li.chg code{color:var(--acc)}
+.big{font-size:clamp(34px,5vw,56px);font-weight:500;line-height:1;font-variant-numeric:tabular-nums}
+.ok{color:light-dark(#0a7a3d,#4fd18b)}.no{color:var(--acc)}
+.checks{list-style:none;padding:0;margin:12px 0 0;font-size:15px}.checks li{padding:4px 0}
+.uf{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.node{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px;background:var(--bg);min-width:120px}
+.node small{display:block;color:var(--mut);font-family:"Geist Mono",monospace;font-size:13px}
+.node.root{border-color:var(--acc)}
+/* journey */
+.jr{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:0}
+.jr li{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:16px;padding:14px 0;border-top:1px solid var(--line)}
+.jr li b{font-weight:500}.jr .s{color:var(--acc);font-weight:500;font-variant-numeric:tabular-nums}
+.verdict{margin-top:14px;padding:14px 16px;border-radius:10px;background:var(--ink);color:var(--bg)}
+footer{color:var(--mut);font-size:14px}
+@media(max-width:600px){
+ .scale{grid-template-columns:repeat(4,minmax(0,1fr));row-gap:10px}
+ .tick::before{display:none}
+ .pipe li{grid-template-columns:minmax(0,1fr)}
+ .hrow{grid-template-columns:minmax(0,7em) minmax(0,1fr) 4.5em}
+ .jr li{grid-template-columns:minmax(0,1fr);gap:4px}
+ table{font-size:13px}
+ .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+<h1>From 132,217 names to 95,608 advertisers, step by step</h1>
+<p class="lead">What does each step change in the data, and why is the next one needed? The numbers come from the output of <code>walkthrough/run_all.sh</code>. Click a step on the ruler or use the ← → keys.</p>
+</div></header>
+
+<section class="band" style="padding-top:8px"><div class="wrap">
+<div class="inst" id="inst">
+ <div class="readout" id="readout"></div>
+ <div class="barlab"><span>132,217 names: names that end up in a duplicate cluster</span><span id="lab1"></span></div>
+ <div class="bar" id="bar1"><i class="seg-ex"></i><i class="seg-rg"></i><i class="seg-fz"></i></div>
+ <div class="legend"><span style="--c:var(--ex)">same exact key (step 3)</span><span style="--c:var(--rg)">added via region suffix (step 4)</span><span style="--c:var(--fz)">added via spelling similarity (step 5)</span></div>
+ <div class="barlab"><span>Advertiser count (shorter means more merging)</span><span id="lab2"></span></div>
+ <div class="bar thin"><i class="seg-adv" id="bar2"></i></div>
+ <div class="scale" id="scale" role="tablist" aria-label="Steps"></div>
+ <div class="nav"><button class="b" id="prev">← Previous</button><span class="hint" id="navhint"></span><button class="b pri" id="next">Next →</button></div>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap" id="panel" aria-live="polite"></div></section>
+
+<section class="band" style="background:var(--panel);border-top:1px solid var(--line)"><div class="wrap">
+<h2>The journey of a single name</h2>
+<p class="lead">Pick a name and see what happens to it at each stage. The last line is the actual row in the output file <code>duplicates.csv</code>.</p>
+<div class="chips" id="jchips"></div>
+<ol class="jr" id="journey"></ol>
+<div class="verdict" id="jverdict"></div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+<p>To run the same steps on your own machine: <code>./walkthrough/run_all.sh</code> (per step: <code>.venv/bin/python walkthrough/stepN_….py</code>). The normalize and fuzzy calculators on this page are JavaScript ports of <code>dedup/normalize.py</code> and <code>fuzz.ratio</code>; in very rare Unicode cases they may give a different result from Python.</p>
+</div></footer>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>n.toLocaleString('en-US');
+const TOTAL=132217;
+const k=s=>`<code class="k">${esc(s)}</code>`;
+const hbars=(rows,max,o)=>rows.map(([l,v,lab])=>`<div class="hrow"><span>${esc(l)}</span><span class="t"><i class="${o?'o':''}" style="width:${(v/max*100).toFixed(2)}%"></i></span><span class="v">${lab??fmt(v)}</span></div>`).join('');
+const tbl=(head,rows,cls='',num=[])=>`<div class="scroll"><table class="${cls}"><thead><tr>${head.map((h,i)=>`<th class="${num.includes(i)?'n':''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${num.includes(i)?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+
+/* ---------- normalize.py port ---------- */
+const LEGAL=new Set("inc incorporated llc llp ltd limited corp corporation co company plc gmbh ag sa sas srl spa bv nv pty oy ab as kk official".split(' '));
+const LEAD=new Set(['the','official']);
+const CODES=new Set("us usa uk gb ca cdn cad au nz ie de fr es it nl be ch at se no dk fi pl pt br mx ar cl co pe jp kr cn hk tw in id ph sg my th vn tr za ae uae sa me eu mena apac emea latam anz en intl".split(' '));
+const NAMES=new Set("canada america usa australia france deutschland germany espana spain italia italy nederland netherlands belgium belgique schweiz suisse austria osterreich sverige sweden norge norway danmark denmark suomi finland nordics nordic polska poland portugal brasil brazil mexico argentina chile colombia peru japan korea china india indonesia philippines singapore malaysia thailand vietnam turkiye turkey ireland uk europe asia global international latinoamerica arabia emirates africa southafrica newzealand nz".split(' '));
+const GLUED=[...NAMES].filter(r=>r.length>=5).sort((a,b)=>b.length-a.length);
+function steps(name){
+ const s1=name.replace(/[™®©℠]/g,'').normalize('NFKC');
+ const s2=s1.replace(/(?<=[a-z])(?=[A-Z])/g,' ').replace(/(?<=[A-Z])(?=[A-Z][a-z])/g,' ');
+ const s3=s2.replace(/[’'`´ʼ‘]/g,'').replace(/\s*[&+]\s*/g,' and ');
+ const s4=s3.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/ß/g,'ss');
+ const s5=s4.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+ let a=0,b=s5.length;while(a<b-1&&LEAD.has(s5[a]))a++;while(b-1>a&&LEGAL.has(s5[b-1]))b--;
+ return [s1,s2,s3,s4,s5,s5.slice(a,b)];
+}
+const tokenize=n=>steps(n)[5];
+function regionalBase(n){
+ let t=tokenize(n),st=false;
+ while(t.length>1&&(CODES.has(t.at(-1))||NAMES.has(t.at(-1)))){t=t.slice(0,-1);st=true}
+ if(!st&&t.length){const l=t.at(-1);for(const r of GLUED){if(l.endsWith(r)&&l!==r){t=[...t.slice(0,-1),l.slice(0,-r.length)];st=true;break}}}
+ const base=t.join('');return st&&base.length>=4?base:null;
+}
+/* ---------- fuzz.ratio (Indel) ---------- */
+function ratio(a,b){if(!a.length&&!b.length)return 100;const m=a.length,n=b.length;let p=new Array(n+1).fill(0);
+ for(let i=1;i<=m;i++){const c=new Array(n+1).fill(0);for(let j=1;j<=n;j++)c[j]=a[i-1]===b[j-1]?p[j-1]+1:Math.max(p[j],c[j-1]);p=c}
+ return 200*p[n]/(m+n)}
+const digits=s=>(s.match(/\d+/g)||[]).join(',');
+
+/* ---------- steps ---------- */
+// segments: names in dup clusters [exact, +regional, +fuzzy]; adv = advertiser count
+const S=[
+{t:'Understand the problem',seg:[0,0,0],adv:TOTAL,dup:0,links:0,
+ what:`<p>There are 132,217 rows and <b>every one is a different string</b>. So there are no exact copies; the same advertiser only appears in "similarly spelled" form: handles (<code>@McDonalds</code>), curly apostrophes, ®, country accounts, typos.</p>`,
+ vis:()=>`<div class="card"><h3 style="margin-top:0">Name length distribution</h3>${hbars([['0–9',16574],['10–19',68302],['20–29',33530],['30–39',11173],['40–49',2325],['50+',313]],68302)}
+ <p class="hint" style="margin-top:12px">8,117 names start with <code>@</code> (6%). 15,178 names contain non-ASCII characters. 12 names have no letters/digits at all (emoji).</p></div>`,
+ change:tbl(['example','difficulty','solved by step'],[
+  [k('@McDonalds')+' / '+k("McDonald's"),'handle and display name','2 normalize'],
+  [k("McDonald's")+' / '+k('McDonald’s'),'straight and curly apostrophe','2 normalize'],
+  [k("McDonald's®")+' / '+k('FUEL™'),'symbol','2 normalize'],
+  [k('Penske System, Inc.'),'legal suffix','2 normalize'],
+  [k("Ben & Jerry's Canada"),'country account','4 regional'],
+  [k('Cineplex Pctures'),'typo','5 fuzzy'],
+  ['A~B, B~C ⇒ A,B,C','chained merging','6 union-find']],'stack'),
+ why:`The shape of the problem is clear: duplicates are <b>similar spellings</b>. Start with the simplest idea and measure how far short it falls.`},
+{t:'Naive baseline: make the key smarter step by step',seg:[0,0,0],adv:TOTAL,dup:0,links:0,note:'experiment: comparing levels',
+ what:`<p>Idea: derive a <b>key</b> from every name; names with the same key belong to the same advertiser. The key gets progressively smarter, and we measure how many duplicate groups appear at each level.</p>`,
+ vis:()=>`<div class="card"><h3 style="margin-top:0">Names in groups, per level</h3>${hbars([['A) raw string',0],['B) lowercase',12764],['C) + drop punctuation',41458],['D) compact_key',43289]],43289,true)}
+ <p class="hint" style="margin-top:12px">Duplicate group count: 0 → 6,225 → 17,198 → 17,740</p></div>`,
+ change:tbl(['name','B) lowercase','C) no punctuation','D) compact_key'],[
+  ['@McDonalds',k('@mcdonalds'),k('mcdonalds'),k('mcdonalds')],
+  ["McDonald's Corporation",k("mcdonald's corporation"),k('mcdonaldscorporation'),k('mcdonalds')],
+  ["Ben & Jerry's",k("ben & jerry's"),k('benjerrys'),k('benandjerrys')],
+  ['@benandjerrys',k('@benandjerrys'),k('benandjerrys'),k('benandjerrys')],
+  ["L'Oréal Paris",k("l'oréal paris"),k('loréalparis'),k('lorealparis')],
+  ['Penske System, Inc.',k('penske system, inc.'),k('penskesysteminc'),k('penskesystem')]].map(r=>[esc(r[0]),r[1],r[2],r[3]]),'stack'),
+ why:`Dropping punctuation is a big jump (6k → 17k groups), but C still misses things like <code>&amp;</code>, accents and <code>Inc</code>. The rules behind D need to be unpacked one by one.`},
+{t:'Normalization: 6 rules, one compact key',seg:[0,0,0],adv:TOTAL,dup:0,links:0,note:'every name now carries a key',
+ what:`<p><code>tokenize()</code> consists of 6 steps and <b>the order matters</b>: ™ must be removed before NFKC (otherwise it becomes the letters "TM"), and camelCase must be split before lowercasing. At the end the tokens are joined without spaces: the <b>compact key</b>. Since handles have no spaces, <code>@benandjerrys</code> and <code>Ben &amp; Jerry's</code> end up with the same key.</p>`,
+ vis:()=>`<div class="card"><h3 style="margin-top:0">Try it yourself</h3>
+ <div class="chips" id="nchips"></div>
+ <label for="nin" class="hint">Type a name</label><input class="t" id="nin" value="Ben &amp; Jerry's">
+ <ol class="pipe" id="npipe"></ol></div>`,
+ change:`<p>The row count does not change; every name gets a key. The effect of this step on the data shows up in the next step: <b>names that get the same key</b>.</p>`,
+ why:`Every name now has a key. The natural next step: group the names that share a key.`,
+ after:()=>{const ex=["Ben & Jerry's",'@benandjerrys','FUEL™','@BenJerryNordics','Penske System, Inc.','The Home Depot',"L'Oréal París",'🍭'];
+  const inp=$('#nin'),ch=$('#nchips');
+  const run=()=>{const v=inp.value,r=steps(v),lab=['drop ™®©℠ + NFKC','split camelCase','drop apostrophes, & → and','strip accents + lowercase','split on non-alphanumerics','drop leading the / trailing inc'];
+   let prev=v;const rows=r.map((x,i)=>{const s=Array.isArray(x)?'['+x.map(t=>"'"+t+"'").join(', ')+']':x;const c=s!==prev;prev=s;return `<li class="${c?'chg':''}"><span>${i+1}. ${lab[i]}</span><code>${esc(s)}</code></li>`});
+   const key=r[5].join(''),base=regionalBase(v);
+   rows.push(`<li class="chg"><span><b>compact key</b></span><code>${key?esc(key):'(empty: never grouped)'}</code></li>`);
+   rows.push(`<li><span>after dropping the region suffix (step 4)</span><code>${base?esc(base):'none'}</code></li>`);
+   $('#npipe').innerHTML=rows.join('');ch.querySelectorAll('.chip').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v))};
+  ch.innerHTML=ex.map(e=>`<button class="chip" data-v="${esc(e)}" aria-pressed="false">${esc(e)}</button>`).join('');
+  ch.addEventListener('click',e=>{const b=e.target.closest('.chip');if(b){inp.value=b.dataset.v;run()}});
+  inp.addEventListener('input',run);run()}},
+{t:'Exact grouping: same key, same group',seg:[43289,0,0],adv:106668,dup:17740,links:0,
+ what:`<p>Names with the same compact key form a group. A <b>canonical name</b> is chosen for every group: not a handle, no ®/emoji, fewest letters (no suffix), with spaces, natural capitalization. The 11 names with an empty key (emoji) are never grouped; otherwise they would all become one giant cluster.</p>`,
+ vis:()=>`<div class="card"><h3 style="margin-top:0">Group size distribution (17,740 groups with 2+ names)</h3>${hbars([['2 names',11994],['3 names',4131],['4 names',1279],['5 names',258],['6 names',60],['7+ names',18]],11994)}
+ <h3>Largest group: <code>lorealparis</code> (19 names)</h3><p class="hint">L'oreal Paris · L'Oreal París · L'Oréal Paris · L’oreal Paris · …</p></div>`,
+ change:`<h3 style="margin-top:0">Example: key <code>mcdonalds</code> → 9 names, choosing the canonical name</h3>`+tbl(['name','handle','symbol','letters','no spaces'],[
+  ["McDonald's",'–','–','9','yes'],["McDonalds",'–','–','9','yes'],["mcdonalds",'–','–','9','yes (lowercase)'],["McDonald's Corporation",'–','–','20','no'],["McDonald's®",'–','®','9','yes'],["@McDonalds",'yes','–','9','yes']].map(r=>[esc(r[0]),...r.slice(1)]),'stack')+`<p class="hint" style="margin-top:8px">Winner: <b>McDonald's</b>. 25 of 25 randomly sampled groups checked by hand were correct.</p>`,
+ why:`Keys must be <b>exactly</b> the same. <code>benandjerryscanada</code>, <code>lorealparisfrance</code> and <code>cineplexpctures</code> (typo) are still separate groups: Ben &amp; Jerry's is spread over 23 groups, L'Oréal Paris over 86.`},
+{t:'Regional variants: drop the country suffix, link the same base',seg:[43289,6105,0],adv:97848,dup:15025,links:8827,note:'after merging with union-find',
+ what:`<p>For every name the trailing country/region marker is removed (<code>regional_base</code>). Every group is written under a "label" for both <b>its own key</b> and the <b>base</b> of its names. If a label has 2+ groups, they are linked (in a star shape around an anchor). 2-letter codes (<code>uk</code>, <code>us</code>) are only removed when they are a separate token: <code>campus</code> is not a region.</p>`,
+ vis:()=>`<div class="card"><h3 style="margin-top:0">Label dictionary (small example)</h3>`+tbl(['label','groups written under it',''],[
+  [k('benandjerrys'),"#0 Ben &amp; Jerry's, #1 Canada, #2 France",'<b class="no">link</b>'],
+  [k('disneystore'),'#3 Disney Store UK, #4 Disney Store FR','<b class="no">link</b>'],
+  [k('benandjerryscanada'),'#1',''],[k('nike'),'#5 Nike','']],'stack')+`<p class="hint" style="margin-top:10px">There is no group called "Disney Store", but UK and FR share a base, so they still get linked. The score is informational only: <code>gerber</code> ~ <code>gerbercanada</code> is 66.7 but a reliable match.</p></div>`,
+ change:`<p><b>8,827 links</b> produced, affecting 11,567 exact groups. After merging, the advertiser count goes 106,668 → 97,848 and the names in duplicate clusters 43,289 → 49,394.</p>`+tbl(['base','exact groups merged'],[[k('lorealparis'),'40'],[k('samsung'),'38'],[k('benandjerrys'),'12'],[k('disneystore'),'4'],[k('visit')+' <span class="no">(wrong)</span>','3: Visit Thailand, Visit Turkey, Visit Us']],'',[1])+
+ `<p class="hint" style="margin-top:8px">The alternative design (dropping the region directly from the key) gives the same result for 95% of clusters but moves 17,216 names into the "merge automatically" tier; the key of <code>Bank of America</code> would become <code>bankof</code>.</p>`,
+ why:`Typos are still separate: between <code>Cineplex Pctures</code> and <code>Cineplex Pictures</code> there is no region suffix, just one missing letter. We need string similarity.`},
+{t:'Fuzzy matching: link nearly identical keys',seg:[43289,6105,3165],adv:95608,dup:15950,links:12182,note:'after merging with union-find',
+ what:`<p><code>fuzz.ratio = 100 × 2·LCS / (len a + len b)</code>. With three safeguards: <b>blocking</b> (only keys sharing the first 3 letters are compared; ~100x fewer than 5.7 billion pairs), <b>min length 9</b> (on a short key one letter usually means a different company), <b>digit guard</b> (no match if the numbers differ). Threshold: <b>92</b>.</p>`,
+ vis:()=>`<div class="card"><h3 style="margin-top:0">Fuzzy calculator</h3><div class="chips" id="fchips"></div>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px"><div><label for="fa" class="hint">key A</label><input class="t" id="fa"></div><div><label for="fb" class="hint">key B</label><input class="t" id="fb"></div></div>
+ <div style="margin-top:14px"><span class="big" id="fr"></span> <span class="hint">/ 100</span></div><ul class="checks" id="fchk"></ul></div>`,
+ change:`<h3 style="margin-top:0">How the threshold was chosen: by reading samples from score bands</h3>`+hbars([['85–88',5749],['88–92',6346],['92–95',2319],['95–100',1036]],6346)+
+ `<p class="hint" style="margin-top:8px">Below 92, different brands like <code>startcreating</code> ~ <code>startscreaming</code> (88.9) and <code>coffeepack</code> ~ <code>coffeestack</code> become frequent. Threshold 92 gives <b>3,355 links</b>. With min length 5 there would be +182 pairs (<code>citbank</code> ~ <code>citibank</code>); the digit guard rejected 694 pairs (<code>fortnitemobile2</code> ~ <code>fortnitemobile6</code>).</p>`,
+ why:`There are now three kinds of links: exact groups, regional links, fuzzy links. They need to be turned into an answer to "who is in the same cluster as whom".`,
+ after:()=>{const P=[['cineplexpictures','cineplexpctures'],['redbaronpizza','redbaronpizzas'],['citibank','citbank'],['newyorkmetsonfanatics','newyorkjetsonfanatics'],['startcreating','startscreaming'],['fortnitemobile2','fortnitemobile6'],['worldsoccershop','wrldsoccershop'],['gerber','gerbercanada']];
+  const a=$('#fa'),b=$('#fb'),ch=$('#fchips');
+  const run=()=>{const x=a.value.trim(),y=b.value.trim(),r=ratio(x,y);
+   const c=[[x.slice(0,3)===y.slice(0,3),`same first 3 letters (blocking): <code>${esc(x.slice(0,3))}</code> / <code>${esc(y.slice(0,3))}</code>`],
+    [x.length>=9&&y.length>=9,`both keys ≥ 9 characters (${x.length}, ${y.length})`],
+    [digits(x)===digits(y),`same numbers (digit guard)`],[r>=92,`score ≥ 92`]];
+   $('#fr').textContent=r.toFixed(1);
+   const ok=c.every(z=>z[0]);
+   $('#fchk').innerHTML=c.map(([o,t])=>`<li><b class="${o?'ok':'no'}">${o?'✓':'✗'}</b> ${t}</li>`).join('')+`<li style="margin-top:6px"><b>${ok?'A fuzzy link is created':'No fuzzy link'}</b></li>`;
+   ch.querySelectorAll('.chip').forEach(z=>z.setAttribute('aria-pressed',z.dataset.a===x&&z.dataset.b===y))};
+  ch.innerHTML=P.map(([p,q])=>`<button class="chip" data-a="${p}" data-b="${q}" aria-pressed="false">${p} ~ ${q}</button>`).join('');
+  ch.addEventListener('click',e=>{const z=e.target.closest('.chip');if(z){a.value=z.dataset.a;b.value=z.dataset.b;run()}});
+  a.value=P[0][0];b.value=P[0][1];a.addEventListener('input',run);b.addEventListener('input',run);run()}},
+{t:'Union-find: turn links into clusters',seg:[43289,6105,3165],adv:95608,dup:15950,links:12182,
+ what:`<p>Each group starts as its own root. For every link, <code>union(a, b)</code> merges the two roots. At the end, everything that leads to the same root is one cluster: if A~B and B~C, then A, B and C are together, even with no direct link between A and C.</p>`,
+ vis:()=>`<div class="card"><h3 style="margin-top:0">Toy example</h3><div class="uf" id="uf"></div><div class="nav" style="justify-content:flex-start"><button class="b" id="ufb">union(Ben&amp;Jerry's, B&amp;J Canada)</button><button class="b" id="ufr">Reset</button></div><p class="hint" id="ufh" style="margin-top:10px"></p></div>`,
+ change:tbl(['stage','links','advertisers','dup clusters','names in dups'],[['exact only','0','106,668','17,740','43,289'],['+ regional','8,827','97,848','15,025','49,394'],['+ regional + fuzzy','12,182','95,608','15,950','52,559']],'',[1,2,3,4])+
+ `<h3>How did each name enter its cluster? (match_type)</h3>`+hbars([['exact_normalized',27825],['regional_variant',19128],['fuzzy',5606]],27825)+
+ `<p class="hint" style="margin-top:8px">These labels differ from the bar above: when an exact group joins a larger family through a region link, the names of that group also get the <code>regional_variant</code> label. The confidence signal is <code>match_type</code>, not <code>score</code>.</p>`,
+ why:`Union-find does not limit cluster diameter. The largest clusters (L'Oréal Paris 108, Samsung 91, McDonald's 87) are real brand families, but no rule enforces that. Last step: run everything through the CLI and deliver it as a file.`,
+ after:()=>{const N=["Ben&Jerry's",'B&J Canada','B&J France','Penske','pensketruck'];
+  const ST=[[0,1,2,3,4],[1,1,2,3,4],[1,2,2,3,4]],L=["union(Ben&Jerry's, B&J Canada)","union(Ben&Jerry's, B&J France)"];let i=0;
+  const root=(p,x)=>{while(p[x]!==x)x=p[x];return x};
+  const draw=()=>{const p=ST[i];$('#uf').innerHTML=N.map((n,j)=>`<div class="node ${p[j]===j?'root':''}">${esc(n)}<small>parent → ${esc(N[p[j]])}${p[j]===j?' (root)':''}</small></div>`).join('');
+   const g={};N.forEach((n,j)=>(g[root(p,j)]??=[]).push(n));
+   $('#ufh').textContent='Clusters: '+Object.values(g).map(a=>'['+a.join(', ')+']').join('  ');
+   const b=$('#ufb');b.disabled=i>=2;b.textContent=i<2?L[i]:'done: Canada and France lead to the same root'};
+  $('#ufb').addEventListener('click',()=>{if(i<2){i++;draw()}});$('#ufr').addEventListener('click',()=>{i=0;draw()});draw()}},
+{t:'Full pipeline and confidence tiers',seg:[43289,6105,3165],adv:95608,dup:15950,links:12182,note:'default mode',
+ what:`<p><code>python -m dedup brandnames.csv -o duplicates.csv</code> runs everything in ~2.5 seconds. Each row of the output is one name; the <code>match_type</code>, <code>score</code> and <code>matched_to</code> columns explain <b>why</b> it is there.</p>`,
+ vis:()=>`<div class="card"><h3 style="margin-top:0">Three modes</h3>`+tbl(['mode','advertisers','dup clusters','names in dups'],[['<code>--exact-only</code>','106,668','17,740','43,289'],['default (threshold 92)','95,608','15,950','52,559'],['<code>--fuzzy-threshold 95</code>','96,943','15,513','50,787']],'stack',[1,2,3])+`</div>`,
+ change:`<h3 style="margin-top:0">How much should it be trusted?</h3>`+tbl(['match_type','names','manual sample','recommendation'],[['exact_normalized','27,825','25 / 25','merge automatically'],['regional_variant','19,128','50 / 50','create a parent/child link, do not merge'],['fuzzy','5,606','38 / 40','send for human review']],'stack',[1])+
+ `<p class="hint" style="margin-top:8px">A wrong merge corrupts the reports of two advertisers and is hard to undo; a missed duplicate simply stays a duplicate. That is why automation should lean on precision.</p>`,
+ why:`Known gaps: abbreviations (<code>P&amp;G</code> ~ <code>Procter &amp; Gamble</code>), dropped words (<code>benjerry</code>), other scripts, generic bases (<code>visit</code>). Next step: measure recall too, with a labeled evaluation set.`}
+];
+
+/* ---------- instrument ---------- */
+let cur=0;
+$('#scale').innerHTML=S.map((s,i)=>`<button class="tick" role="tab" id="t${i}" data-i="${i}"><b>${i}</b>${esc(['problem','baseline','normalize','exact','regional','fuzzy','union-find','pipeline'][i])}</button>`).join('');
+function show(i,push){
+ cur=Math.max(0,Math.min(S.length-1,i));const s=S[cur],[e,r,f]=s.seg,inDup=e+r+f,prev=S[cur-1];
+ const delta=(a,b)=>prev&&a!==b?`<em>${a<b?'+':'−'}${fmt(Math.abs(b-a))}</em>`:'';
+ $('#readout').innerHTML=`<div class="ro"><span>Step ${cur}</span><b style="font-size:clamp(20px,2.2vw,26px);white-space:normal;line-height:1.2">${esc(s.t)}</b><span>${esc(s.note||'')}</span></div>
+ <div class="ro"><b>${fmt(s.adv)}</b><span>advertisers</span> ${delta(prev?.adv,s.adv)}</div>
+ <div class="ro"><b>${fmt(s.dup)}</b><span>duplicate clusters</span> ${delta(prev&&prev.dup,s.dup)}</div>
+ <div class="ro"><b>${fmt(inDup)}</b><span>names in clusters</span> ${delta(prev&&prev.seg.reduce((a,b)=>a+b),inDup)}</div>`;
+ const bs=document.querySelectorAll('#bar1 i');[e,r,f].forEach((v,j)=>bs[j].style.width=(v/TOTAL*100)+'%');
+ $('#lab1').textContent=`${fmt(inDup)} / ${fmt(TOTAL)} (${(inDup/TOTAL*100).toFixed(1)}%)`;
+ $('#bar2').style.width=(s.adv/TOTAL*100)+'%';$('#lab2').textContent=fmt(s.adv);
+ document.querySelectorAll('.tick').forEach((t,j)=>{t.setAttribute('aria-current',j===cur);t.setAttribute('aria-selected',j===cur)});
+ $('#prev').disabled=cur===0;$('#next').disabled=cur===S.length-1;
+ $('#navhint').textContent=s.links?`${fmt(s.links)} regional/fuzzy links`:'';
+ $('#panel').innerHTML=`<div class="step-head"><small>Step ${cur} / ${S.length-1}</small><h2>${esc(s.t)}</h2></div>
+ <div class="cols"><div><h3 style="margin-top:0">What does it do?</h3>${s.what}<h3>What changed in the data?</h3>${s.change}<div class="why"><b>Why the next step?</b> ${s.why}</div></div><div>${s.vis()}</div></div>`;
+ s.after&&s.after();
+ if(push!==false&&location.hash!=='#step-'+cur)history.replaceState(null,'','#step-'+cur);
+}
+$('#scale').addEventListener('click',e=>{const t=e.target.closest('.tick');if(t)show(+t.dataset.i)});
+$('#prev').addEventListener('click',()=>show(cur-1));$('#next').addEventListener('click',()=>show(cur+1));
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA/.test(document.activeElement?.tagName))return;if(e.key==='ArrowRight')show(cur+1);if(e.key==='ArrowLeft')show(cur-1)});
+const fromHash=()=>{const m=/^#step-(\d)$/.exec(location.hash);return m?+m[1]:0};
+addEventListener('hashchange',()=>show(fromHash(),false));
+show(fromHash(),false);
+
+/* ---------- journey ---------- */
+const J=[
+{n:'@benandjerrys',st:[['2 normalize','The <b>@</b> drops out as a separator.','key '+k('benandjerrys')],['3 exact',"Same key as Ben & Jerry's → same group (2 names).",''],['4 regional','No region suffix, no base. But the group is written under the '+k('benandjerrys')+' label via its own key; Canada, France, España… arrive at this label as a base.','anchor'],['5 fuzzy','Not needed, already linked.',''],['6 union-find',"Ben & Jerry's family: 24 names.",'']],
+ v:"cluster: Ben & Jerry's (24 names) · match_type: regional_variant · The group itself is exact, but since it joined the family through a region link its label is regional."},
+{n:'Ben & Jerry’s Canada',st:[['2 normalize','Curly apostrophe removed, & → and.','key '+k('benandjerryscanada')],['3 exact','No other name has this key: a group on its own.',''],['4 regional','The trailing '+k('canada')+' is removed → base '+k('benandjerrys')+'. Same label as the main account.','link, score 80.0'],['5 fuzzy','Not needed.',''],['6 union-find',"Attaches to the Ben & Jerry's root.",'']],
+ v:"cluster: Ben & Jerry's · match_type: regional_variant · score 80.0 · matched_to: Ben & Jerry's"},
+{n:'Cineplex Pctures',st:[['2 normalize','Only spaces and capitalization change.','key '+k('cineplexpctures')],['3 exact','A group on its own: not exactly equal to '+k('cineplexpictures')+'.',''],['4 regional','No region suffix.',''],['5 fuzzy','Same block ('+k('cin')+'), both ≥ 9 letters, no numbers, score 96.8 ≥ 92.','link'],['6 union-find','@CineplexPicturesCanada joins the same family via a regional link: 4 names.','']],
+ v:'cluster: 4 names · match_type: fuzzy · score 96.8. Note: the typo "Cineplex Pctures" was chosen as the canonical name (fewest-letters rule), a weak spot of the heuristic.'},
+{n:"McDonald's®",st:[['2 normalize','® is removed before NFKC, the apostrophe is removed.','key '+k('mcdonalds')],['3 exact','A 9-name group; canonical "McDonald\'s" (the one without ® wins).',''],['4 regional','McDonald\'s UK, France, … meet under the base label '+k('mcdonalds')+'.','link'],['5 fuzzy','The family has 5 more fuzzy names.',''],['6 union-find',"McDonald's family: 87 names.",'']],
+ v:"cluster: McDonald's (87 names) · match_type: regional_variant · matched_to: McDonald's UK"},
+{n:'Visit Turkey',st:[['2 normalize','','key '+k('visitturkey')],['3 exact','A group on its own.',''],['4 regional',k('turkey')+' is removed as a region name → base '+k('visit')+'. Visit Thailand and Visit Us fall here too.','wrong link'],['5 fuzzy','—',''],['6 union-find','A 3-name cluster.','']],
+ v:'cluster: Visit Us (3 names) · match_type: regional_variant · Known error: two different tourism bodies were merged. This is why the regional tier is not merged automatically.'},
+{n:'benandjerrysil',st:[['2 normalize','','key '+k('benandjerrysil')],['3 exact','A group on its own.',''],['4 regional',k('il')+' is not in the region list, no base.',''],['5 fuzzy','~ '+k('benandjerryspl')+' score 92.9 (pl ↔ il, one letter apart).','link'],['6 union-find',k('benandjerryspl')+' is already in the family; it joins through a chain via that name.','chain']],
+ v:"cluster: Ben & Jerry's · match_type: fuzzy · matched_to: benandjerryspl. An example where chained merging works correctly."},
+{n:'🍭',st:[['2 normalize','No letters/digits; every character is a separator.','key (empty)'],['3 exact','An empty key is never grouped; otherwise all emoji names would become one giant cluster.',''],['4–6','Enters no links.','']],
+ v:'Not in the output file: stays a single advertiser on its own.'}];
+let jc=0;
+const jdraw=()=>{const j=J[jc];
+ $('#jchips').querySelectorAll('.chip').forEach((b,i)=>b.setAttribute('aria-pressed',i===jc));
+ $('#journey').innerHTML=j.st.map(([s,d,r])=>`<li><span class="s">${esc(s)}</span><div>${d}${r?` <b style="white-space:nowrap">→ ${r}</b>`:''}</div></li>`).join('');
+ $('#jverdict').textContent=j.v};
+$('#jchips').innerHTML=J.map((j,i)=>`<button class="chip" data-i="${i}">${esc(j.n)}</button>`).join('');
+$('#jchips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(b){jc=+b.dataset.i;jdraw()}});
+jdraw();
+}
+</script>
+</body>
+</html>
